@@ -5,7 +5,8 @@
       "namespace": "android_app",
       "package_name": "com.muvel.app",
       "sha256_cert_fingerprints": [
-        "REEMPLAZAR_POR_SHA256_DE_PLAY_APP_SIGNING"
+        "14:9C:21:39:1A:91:FB:98:5E:27:0C:88:97:4C:96:72:F8:A4:24:AC:68:6D:36:D0:91:3B:38:A9:A7:63:21:C6",
+        "EB:C5:63:CE:57:50:B5:24:D3:28:E9:D5:A9:33:AC:6B:ED:43:5A:A2:49:46:71:9E:0B:60:51:71:80:2E:33:C3"
       ]
     }
   }

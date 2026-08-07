@@ -1,0 +1,17 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["36P59HV8FF.com.muvel.app"],
+        "components": [
+          { "/": "/books/*",    "comment": "Ficha de libro compartida" },
+          { "/": "/profile/*",  "comment": "Perfil de lector compartido" },
+          { "/": "/authors/*",  "comment": "Ficha de autor compartida" }
+        ]
+      }
+    ]
+  },
+  "webcredentials": {
+    "apps": ["36P59HV8FF.com.muvel.app"]
+  }
+}

@@ -1,22 +1,10 @@
 /**
- * Muvel — Worker de enlaces compartidos
- * =====================================
+ * Share-link landing with Open Graph tags for /books/:id, /authors/:id and
+ * /profile/:id on www.muvelapp.com.
  *
- * Sirve una landing con Open Graph para /books/:id, /authors/:id y /profile/:id
- * en www.muvelapp.com.
- *
- * IMPORTANTE — cuándo se ejecuta este Worker:
- *   NUNCA para alguien que tiene la app instalada. iOS y Android interceptan el
- *   enlace en el sistema, antes de tocar la red, y abren la ficha directamente
- *   (para eso está /.well-known/). Este Worker solo ve dos tipos de visita:
- *     1. Gente sin la app  -> le enseñamos el libro y un CTA de instalación.
- *     2. Crawlers (WhatsApp, Telegram, X, Slack) -> se llevan las meta tags.
- *
- * El catálogo es público (SecurityConfig.PUBLIC_PATHS), así que no hace falta
- * ningún token para construir la tarjeta.
- *
- * Ruta a configurar en Cloudflare: www.muvelapp.com/*
- * (el Worker deja pasar al origen todo lo que no sean sus tres rutas)
+ * Only ever runs for visitors WITHOUT the app installed, plus link crawlers:
+ * iOS and Android intercept verified links before any network request.
+ * Routes: www.muvelapp.com/{books,authors,profile}/*
  */
 
 const SITE = 'https://www.muvelapp.com';
@@ -25,15 +13,8 @@ const API = 'https://api.muvelapp.com/api/v1';
 const APP_STORE = 'https://apps.apple.com/es/app/muvel/id6760947543';
 const PLAY_STORE = 'https://play.google.com/store/apps/details?id=com.muvel.app';
 
-/**
- * OJO con el formato: las portadas de covers.muvelapp.com son WebP, y el
- * renderizado de WebP en las previews de WhatsApp es inconsistente (sobre todo
- * en iOS). Por eso el og:image es un JPEG estático de marca, igual para todos.
- *
- * Fase 2: sustituir por la tarjeta por libro que genere el backend Java:
- *   const ogImage = (kind, id, data) =>
- *     kind === 'books' ? `${API}/catalog/${id}/og.jpg` : OG_DEFAULT;
- */
+// Static branded JPEG: covers are WebP and WhatsApp renders WebP previews
+// inconsistently. Swap for a per-book card endpoint later.
 const OG_DEFAULT = `${SITE}/assets/og-default.jpg`;
 
 const ROUTE = /^\/(books|authors|profile)\/([A-Za-z0-9_-]{1,32})\/?$/;
@@ -43,9 +24,8 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
-    // El .well-known es sagrado: la verificación de Apple y Android va al origen
-    // sin que la toquemos. Redundante con ROUTE, pero es la clase de fallo que
-    // rompe los deeplinks en silencio, así que va explícito.
+    // Explicit even though ROUTE wouldn't match: breaking deeplink verification
+    // fails silently.
     if (url.pathname.startsWith('/.well-known/')) return fetch(request);
 
     const match = ROUTE.exec(url.pathname);
@@ -55,8 +35,7 @@ export default {
 
     const [, kind, id] = match;
 
-    // Clave de caché propia: ignora query strings (?utm_source=...) para que
-    // todas las variantes de un mismo enlace compartan entrada.
+    // Custom key so ?utm_source= variants share one entry
     const cache = caches.default;
     const cacheKey = new Request(`${SITE}/__share/${kind}/${id}`);
 
@@ -69,7 +48,6 @@ export default {
     const response = new Response(html, {
       headers: {
         'content-type': 'text/html; charset=utf-8',
-        // Si la API falló, cacheamos poco: queremos reintentar pronto.
         'cache-control': data
           ? 'public, max-age=300, s-maxage=86400'
           : 'public, max-age=60',
@@ -82,19 +60,15 @@ export default {
   },
 };
 
-// Exports auxiliares: el runtime de Workers solo mira el default, pero así se
-// puede renderizar la página en local sin levantar wrangler.
+// Only the default export is used at runtime; these allow local rendering.
 export { load, render };
 
-/**
- * Devuelve los datos del recurso, o null si no hay (id inexistente, API caída,
- * o perfil — que no tiene endpoint público). null nunca es un error fatal: la
- * página se renderiza igual en versión genérica.
- */
+/** Resource data, or null (unknown id / API down) -> generic landing, never an error. */
 async function load(kind, id) {
-  if (kind === 'profile') return null;
-
-  const path = kind === 'books' ? `/catalog/${id}` : `/authors/${id}`;
+  const path =
+    kind === 'books' ? `/catalog/${id}` :
+    kind === 'authors' ? `/authors/${id}` :
+    `/profiles/${id}`;
   try {
     const res = await fetch(`${API}${path}`, {
       headers: { accept: 'application/json' },
@@ -103,12 +77,11 @@ async function load(kind, id) {
     if (!res.ok) return null;
     return await res.json();
   } catch {
-    // Timeout, DNS, JSON roto... da igual: caemos a la landing genérica.
     return null;
   }
 }
 
-/** Modela el recurso a los cuatro campos que necesita la página. */
+/** Maps a resource to the fields the page needs. */
 function present(kind, data) {
   if (kind === 'books' && data) {
     const stats = data.stats || {};
@@ -138,9 +111,24 @@ function present(kind, data) {
     };
   }
 
-  // Perfiles y cualquier fallback. Nada de esto se indexa: los perfiles son
-  // personas, y el resto es una página genérica que Google no debe ver
-  // duplicada bajo N urls de libros que no existen o que la API no sirvió.
+  if (kind === 'profile' && data) {
+    const stats = data.stats || {};
+    const counts = [
+      stats.read ? `${stats.read} libros leídos` : '',
+      stats.followers ? `${stats.followers} seguidores` : '',
+    ].filter(Boolean).join(' · ');
+    return {
+      heading: data.username,
+      sub: counts,
+      rating: '',
+      body: `Descubre lo que lee ${data.username} en Muvel: su biblioteca, sus valoraciones y sus reseñas.`,
+      image: data.image,
+      ogTitle: `${data.username} en Muvel`,
+      index: false, // profiles are people, never indexed
+    };
+  }
+
+  // Fallback, not indexed: one generic page under N urls would look duplicated.
   return {
     heading: 'Muvel',
     sub: '',
@@ -175,7 +163,8 @@ const esc = (value) =>
 function render(kind, id, data) {
   const p = present(kind, data);
   const canonical = `${SITE}/${kind}/${id}`;
-  const title = `${p.ogTitle} | Muvel`;
+  // Some ogTitles already carry the brand
+  const title = p.ogTitle.includes('Muvel') ? p.ogTitle : `${p.ogTitle} | Muvel`;
 
   return `<!doctype html>
 <html lang="es">
@@ -203,12 +192,11 @@ function render(kind, id, data) {
 <link rel="shortcut icon" href="https://site.muvelapp.com/favicon.png">
 
 <script>
-// En el head y sin await: marca el SO antes del primer paint para que no se vea
-// parpadear el botón de la tienda equivocada.
+// Runs in head so the wrong store button never flashes.
 (function () {
   var ua = navigator.userAgent || '';
   var ios = /iPad|iPhone|iPod/.test(ua) ||
-            (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1); // iPad moderno
+            (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1); // modern iPad
   document.documentElement.setAttribute(
     'data-os', ios ? 'ios' : /Android/.test(ua) ? 'android' : 'other'
   );
@@ -247,6 +235,8 @@ function render(kind, id, data) {
     box-shadow: 0 8px 22px rgba(0, 0, 0, .22);
     margin-bottom: 20px;
   }
+  /* Authors and profiles are people: round photo, not a book cover. */
+  .cover.round { width: 116px; height: 116px; border-radius: 50%; object-fit: cover; }
   h1 { font-size: 23px; line-height: 1.25; margin: 0 0 6px; }
   .sub { font-size: 15px; font-weight: 600; color: #6b5f80; margin: 0 0 10px; }
   .rating { font-size: 14px; font-weight: 700; color: var(--purple); margin: 0 0 16px; }
@@ -264,7 +254,7 @@ function render(kind, id, data) {
     color: #fff;
   }
   .btn.secondary { background: #f1edfb; color: var(--purple-dark); }
-  /* Sin JS se ven las dos tiendas, que es el fallback correcto. */
+  /* Without JS both stores show, which is the right fallback. */
   html[data-os="ios"] .btn-android,
   html[data-os="android"] .btn-ios { display: none; }
   html[data-os="ios"] .btn-ios,
@@ -278,7 +268,7 @@ function render(kind, id, data) {
 <a href="${SITE}/"><img class="logo" src="https://site.muvelapp.com/logo.png" alt="Muvel"></a>
 
 <main class="card">
-  ${p.image ? `<img class="cover" src="${esc(p.image)}" alt="${esc(p.heading)}">` : ''}
+  ${p.image ? `<img class="cover${kind === 'books' ? '' : ' round'}" src="${esc(p.image)}" alt="${esc(p.heading)}">` : ''}
   <h1>${esc(p.heading)}</h1>
   ${p.sub ? `<p class="sub">${esc(p.sub)}</p>` : ''}
   ${p.rating ? `<p class="rating">${esc(p.rating)}</p>` : ''}

@@ -166,6 +166,16 @@ function render(kind, id, data) {
   // Some ogTitles already carry the brand
   const title = p.ogTitle.includes('Muvel') ? p.ogTitle : `${p.ogTitle} | Muvel`;
 
+  // Real cover/photo when there is one. Dimensions are only declared for the
+  // branded default, the one size we actually know: lying about them makes
+  // crawlers lay out the card wrong.
+  const ogImage = p.image || OG_DEFAULT;
+  const ogDims = p.image
+    ? ''
+    : '<meta property="og:image:width" content="1200">\n<meta property="og:image:height" content="630">';
+  // Portrait covers and square avatars look cropped in a wide card
+  const twitterCard = p.image ? 'summary' : 'summary_large_image';
+
   return `<!doctype html>
 <html lang="es">
 <head>
@@ -181,13 +191,13 @@ function render(kind, id, data) {
 <meta property="og:url" content="${esc(canonical)}">
 <meta property="og:title" content="${esc(p.ogTitle)}">
 <meta property="og:description" content="${esc(p.body)}">
-<meta property="og:image" content="${esc(OG_DEFAULT)}">
-<meta property="og:image:width" content="1200">
-<meta property="og:image:height" content="630">
-<meta name="twitter:card" content="summary_large_image">
+<meta property="og:image" content="${esc(ogImage)}">
+<meta property="og:image:alt" content="${esc(p.heading)}">
+${ogDims}
+<meta name="twitter:card" content="${twitterCard}">
 <meta name="twitter:title" content="${esc(p.ogTitle)}">
 <meta name="twitter:description" content="${esc(p.body)}">
-<meta name="twitter:image" content="${esc(OG_DEFAULT)}">
+<meta name="twitter:image" content="${esc(ogImage)}">
 
 <link rel="shortcut icon" href="https://site.muvelapp.com/favicon.png">
 

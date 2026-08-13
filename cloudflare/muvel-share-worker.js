@@ -31,10 +31,10 @@ const API_TIMEOUT_MS = 1500;
  * 24 h y no basta con purgar la url real, porque la clave es sintética.
  * Súbela siempre que cambie el HTML que se genera.
  */
-const CACHE_VERSION = 'v3';
+const CACHE_VERSION = 'v4';
 
 /** Cuántos libros del autor se pintan en su landing. */
-const AUTHOR_BOOKS = 5;
+const AUTHOR_BOOKS = 8;
 
 // ── src/applinks.js ───────────────────────────────────────────────
 
@@ -127,36 +127,40 @@ async function load(kind, id) {
  * este fichero. La vista consume estos campos y nada más.
  *
  * @typedef {object} ViewModel
- * @property {string}  kicker   etiqueta corta sobre el título ("Autor en Muvel")
- * @property {string}  heading  título principal
- * @property {string}  sub      subtítulo (autor · saga, nº de libros, contadores)
- * @property {string}  rating   "★ 4,75 · 4 valoraciones", o cadena vacía
- * @property {string}  body     párrafo descriptivo
- * @property {?object} person   autor del libro: { id, name }, enlazable
- * @property {string}  image    portada o foto; cadena vacía si no hay
- * @property {string}  initials iniciales para el avatar cuando no hay imagen
- * @property {boolean} round    la imagen es una persona (círculo) o una portada
- * @property {string}  ogTitle  título para las tarjetas de las redes
- * @property {boolean} index    indexable por buscadores
- * @property {boolean} linkable el recurso existe: sólo entonces se enlaza a la app
- * @property {Array}   books    [{ id, title, cover, meta }]
+ * @property {string}  heading    título principal
+ * @property {string}  sub        línea de acento bajo el título (saga)
+ * @property {?object} person     persona enlazable bajo el título: { id, name }
+ * @property {?object} rating     nota en píldora: { score, count }, o null
+ * @property {Array}   stats      píldora de cifras: [{ value, label }]
+ * @property {string}  body       párrafo descriptivo
+ * @property {string}  image      portada o foto; cadena vacía si no hay
+ * @property {string}  initials   iniciales para el avatar cuando no hay imagen
+ * @property {boolean} round      la imagen es una persona (círculo) o una portada
+ * @property {string}  booksLabel encabezado de la tira de portadas
+ * @property {string}  booksCount recuento entre paréntesis, o cadena vacía
+ * @property {Array}   books      [{ id, title, cover }]
+ * @property {string}  ogTitle    título para las tarjetas de las redes
+ * @property {boolean} index      indexable por buscadores
+ * @property {boolean} linkable   el recurso existe: sólo entonces se enlaza a la app
  */
 
 const GENERIC = {
-  kicker: '',
   heading: 'Muvel',
   sub: '',
-  rating: '',
+  person: null,
+  rating: null,
+  stats: [],
   // Una misma página genérica bajo N urls parecería contenido duplicado.
   body: 'Tu biblioteca, tus lecturas y las reseñas de una comunidad que lee de verdad. Descarga Muvel y descúbrelo.',
-  person: null,
   image: '',
   initials: '',
   round: false,
+  booksLabel: '',
+  booksCount: '',
+  books: [],
   ogTitle: 'Muvel — tu vida lectora, en una app',
   index: false,
   linkable: false,
-  books: [],
 };
 
 function present(kind, loaded) {
@@ -168,9 +172,8 @@ function present(kind, loaded) {
   if (kind === 'books') {
     return {
       ...GENERIC,
-      kicker: 'Libro en Muvel',
       heading: data.title,
-      sub: data.series || '',
+      sub: series(data),
       // El autor va aparte porque es un enlace: cierra el grafo libro -> autor.
       person: data.author && data.author_id ? { id: data.author_id, name: data.author } : null,
       rating: formatRating(stats),
@@ -187,33 +190,33 @@ function present(kind, loaded) {
   if (kind === 'authors') {
     return {
       ...GENERIC,
-      kicker: 'Autor en Muvel',
       heading: data.name,
-      sub: data.total_books ? `${data.total_books} ${plural(data.total_books, 'libro', 'libros')} en Muvel` : '',
-      rating: formatRating(stats),
+      stats: counters([
+        [stats.readers, 'Lectura', 'Lecturas'],
+        [stats.followers, 'Seguidor', 'Seguidores'],
+      ]),
       body: `Explora la obra de ${data.name} en Muvel: sus libros, las valoraciones de la comunidad y las reseñas de otros lectores.`,
-      // La API pública de autores no expone foto todavía: avatar de iniciales.
+      // La API pública de autores no siempre expone foto: avatar de iniciales.
       image: data.image || '',
       initials: initials(data.name),
       round: true,
+      booksLabel: 'Bibliografía',
+      booksCount: data.total_books ? `(${format(data.total_books)})` : '',
+      books: (loaded.books || []).map(toCover),
       ogTitle: data.name,
       index: true,
       linkable: true,
-      books: (loaded.books || []).map(toBookRow),
     };
   }
 
   if (kind === 'profile') {
-    const counts = [
-      stats.read ? `${stats.read} ${plural(stats.read, 'libro leído', 'libros leídos')}` : '',
-      stats.followers ? `${stats.followers} ${plural(stats.followers, 'seguidor', 'seguidores')}` : '',
-    ].filter(Boolean).join(' · ');
-
     return {
       ...GENERIC,
-      kicker: 'Lector en Muvel',
       heading: data.username,
-      sub: counts,
+      stats: counters([
+        [stats.read, 'Lectura', 'Lecturas'],
+        [stats.followers, 'Seguidor', 'Seguidores'],
+      ]),
       body: `Descubre lo que lee ${data.username} en Muvel: su biblioteca, sus valoraciones y sus reseñas.`,
       image: data.image || '',
       initials: initials(data.username),
@@ -227,22 +230,27 @@ function present(kind, loaded) {
   return GENERIC;
 }
 
-function toBookRow(book) {
-  const stats = book.stats || {};
-  const year = String(book.date || '').slice(0, 4);
-  const score = stats.ratings ? `★ ${Number(stats.ratings_avg).toFixed(1).replace('.', ',')}` : '';
-  return {
-    id: book.id,
-    title: book.title,
-    cover: book.cover || '',
-    meta: [score, year].filter(Boolean).join(' · '),
-  };
+/** Descarta los contadores vacíos: una píldora con "0 Seguidores" resta. */
+function counters(entries) {
+  return entries
+    .filter(([value]) => Number(value) > 0)
+    .map(([value, one, many]) => ({ value: format(value), label: plural(value, one, many) }));
+}
+
+/** "La ciudad de los vientos #6" — el número sólo si la API lo trae. */
+function series(data) {
+  if (!data.series) return '';
+  return data.series_order ? `${data.series} #${data.series_order}` : data.series;
+}
+
+function toCover(book) {
+  return { id: book.id, title: book.title, cover: book.cover || '' };
 }
 
 function formatRating(stats) {
-  if (!stats.ratings_avg || !stats.ratings) return '';
+  if (!stats.ratings_avg || !stats.ratings) return null;
   const avg = Number(stats.ratings_avg).toFixed(2).replace('.', ',');
-  return `★ ${avg} · ${stats.ratings} ${plural(stats.ratings, 'valoración', 'valoraciones')}`;
+  return { score: `★ ${avg}`, count: `(${format(stats.ratings)})` };
 }
 
 function initials(name) {
@@ -251,8 +259,12 @@ function initials(name) {
   return (words[0][0] + (words.length > 1 ? words[words.length - 1][0] : '')).toUpperCase();
 }
 
+function format(n) {
+  return Number(n).toLocaleString('es-ES');
+}
+
 function plural(n, one, many) {
-  return n === 1 ? one : many;
+  return Number(n) === 1 ? one : many;
 }
 
 function excerpt(text, max = 200) {
@@ -269,22 +281,25 @@ function excerpt(text, max = 200) {
  * DISEÑO — este fichero y `page.js` son los únicos que hay que tocar para
  * cambiar el aspecto de la landing. Ninguna decisión de negocio vive aquí.
  *
- * Paleta tomada de muvelapp.com: fondo blanco, tinta #22133c, Montserrat,
- * el degradado de `.text-gradient` como acento y los botones de tienda en negro.
+ * Sigue los apuntes de diseño de Yure sobre las pantallas de la app: fondo gris
+ * claro con la tarjeta en blanco, logo arriba a la izquierda, líneas de acento
+ * en morado bajo el título, cifras en píldora y la bibliografía como tira
+ * horizontal de portadas.
  */
 
 const THEME = `
 :root {
-  --ink: #22133c;
+  --ink: #1c1230;
   --muted: #6b5f80;
-  --line: #ece7f5;
+  --soft: #8b7fa3;
+  --line: #ebe7f2;
   --surface: #fff;
-  --wash: #faf8ff;
-  --accent: #8d5bef;
-  --accent-soft: #f4f0ff;
+  --page: #f4f4f7;
+  --accent: #7945ff;
+  --pill: #f4f2f9;
   --gradient: linear-gradient(110deg, #6f67f4 0%, #8d5bef 42%, #d14cab 100%);
   --store: #0b0313;
-  --radius-card: 24px;
+  --radius-card: 26px;
   --radius: 14px;
   color-scheme: light;
 }
@@ -297,9 +312,8 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 40px 20px 32px;
-  background: var(--surface);
-  background-image: linear-gradient(180deg, var(--wash) 0%, var(--surface) 340px);
+  padding: 28px 20px 32px;
+  background: var(--page);
   color: var(--ink);
   font-family: Montserrat, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
@@ -313,35 +327,35 @@ a { color: inherit; }
   border-radius: 4px;
 }
 
-.brand { display: block; margin-bottom: 26px; }
-.brand img { width: 132px; height: auto; display: block; }
+.wrap { width: 100%; max-width: 460px; }
+
+/* El logo va arriba a la izquierda, alineado con el borde de la tarjeta. */
+.brand { display: inline-block; margin: 0 0 16px 4px; }
+.brand img { width: 128px; height: auto; display: block; }
 
 .card {
   background: var(--surface);
-  border: 1px solid var(--line);
   border-radius: var(--radius-card);
-  box-shadow: 0 18px 48px rgba(34, 19, 60, .09);
-  padding: 28px 24px 26px;
-  max-width: 460px;
-  width: 100%;
+  box-shadow: 0 10px 34px rgba(28, 18, 48, .07);
+  padding: 30px 26px 28px;
   text-align: center;
 }
 
 /* ---------- cabecera del recurso ---------- */
 
-.figure { margin-bottom: 18px; }
+.figure { margin-bottom: 20px; }
 
 .cover {
-  width: 132px;
+  width: 168px;
   height: auto;
-  border-radius: 10px;
-  box-shadow: 0 10px 26px rgba(34, 19, 60, .22);
+  border-radius: 12px;
+  box-shadow: 0 14px 32px rgba(28, 18, 48, .26);
 }
 
 /* Autores y lectores son personas: círculo, no portada. */
 .avatar {
-  width: 104px;
-  height: 104px;
+  width: 148px;
+  height: 148px;
   border-radius: 50%;
   object-fit: cover;
   display: inline-block;
@@ -353,90 +367,98 @@ a { color: inherit; }
   justify-content: center;
   background: var(--gradient);
   color: #fff;
-  font-size: 36px;
-  font-weight: 800;
+  font-size: 50px;
+  font-weight: 600;
   letter-spacing: .02em;
 }
 
-.kicker {
-  margin: 0 0 8px;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: .09em;
-  text-transform: uppercase;
-  background-image: var(--gradient);
-  background-clip: text;
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-}
-
-h1 { font-size: 24px; font-weight: 800; line-height: 1.25; margin: 0 0 6px; }
+h1 { font-size: 27px; font-weight: 600; line-height: 1.22; margin: 0 0 10px; letter-spacing: -.01em; }
 h1 a { text-decoration: none; }
 h1 a:hover { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
 
-.sub { font-size: 14px; font-weight: 600; color: var(--muted); margin: 0 0 8px; }
+/* Saga y autor: las dos líneas de acento bajo el título. */
+.accent { font-size: 15.5px; font-weight: 600; color: var(--accent); margin: 0 0 4px; }
+.accent a { text-decoration: none; }
+.accent a:hover { text-decoration: underline; text-underline-offset: 3px; }
 
-.person { font-size: 14.5px; font-weight: 700; margin: 0 0 10px; }
-.person a { text-decoration: none; border-bottom: 2px solid var(--accent-soft); padding-bottom: 1px; }
-.person a:hover { border-bottom-color: var(--accent); }
-.rating { font-size: 14px; font-weight: 700; color: var(--accent); margin: 0 0 14px; }
-.body { font-size: 14.5px; line-height: 1.6; color: #4a4058; margin: 0 0 4px; }
+/* ---------- píldoras ---------- */
 
-/* ---------- bibliografía ---------- */
-
-.books { margin-top: 22px; text-align: left; }
-
-.books-title {
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: .08em;
-  text-transform: uppercase;
-  color: var(--muted);
-  margin: 0 0 10px;
+.rating {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 14px 0 0;
+  padding: 11px 22px;
+  border-radius: 999px;
+  background: var(--pill);
+  font-size: 18px;
+  font-weight: 600;
 }
 
-.book-list { list-style: none; margin: 0; padding: 0; }
+.rating .count { font-size: 15px; font-weight: 600; color: var(--soft); }
 
-.book {
+/*
+ * Borde en degradado: dos fondos, uno hasta el padding y otro hasta el borde.
+ * Es la única forma de que un border-radius lleve degradado sin pseudoelemento.
+ */
+.stats {
   display: flex;
   align-items: center;
+  margin-top: 18px;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background:
+    linear-gradient(var(--surface), var(--surface)) padding-box,
+    var(--gradient) border-box;
+}
+
+.stat { flex: 1; padding: 12px 8px; }
+.stat + .stat { border-left: 1px solid var(--line); }
+.stat b { font-size: 19px; font-weight: 600; }
+.stat span { font-size: 14.5px; font-weight: 600; color: var(--muted); margin-left: 5px; }
+
+.body { font-size: 14.5px; line-height: 1.6; color: #4a4058; margin: 20px 0 0; }
+.body.ruled { border-top: 1px solid var(--line); padding-top: 20px; }
+
+/* ---------- tira de portadas ---------- */
+
+.books { margin-top: 24px; text-align: left; }
+
+.books-title { font-size: 16px; font-weight: 600; margin: 0 0 12px; }
+.books-title span { color: var(--soft); font-weight: 600; }
+
+/* Sangrado hasta el borde de la tarjeta: la tira se ve cortada a la derecha,
+   que es lo que insinúa que hay más y se puede arrastrar. */
+.strip {
+  display: flex;
   gap: 12px;
-  padding: 8px;
-  margin: 0 -8px;
-  border-radius: 12px;
-  text-decoration: none;
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin: 0 -26px;
+  padding: 4px 26px 6px;
+  scroll-snap-type: x proximity;
+  /* Sin esto el snap alinea la primera portada al borde del contenedor
+     ignorando su padding, y el navegador se come el margen izquierdo. */
+  scroll-padding-left: 26px;
 }
 
-.book:hover { background: var(--accent-soft); }
+.strip::-webkit-scrollbar { display: none; }
 
-.book-cover {
-  width: 40px;
-  min-width: 40px;
-  height: 60px;
+.strip a { flex: none; scroll-snap-align: start; }
+
+.strip img {
+  display: block;
+  width: 96px;
+  height: 144px;
   object-fit: cover;
-  border-radius: 5px;
-  background: var(--accent-soft);
-  box-shadow: 0 4px 12px rgba(34, 19, 60, .18);
+  border-radius: 8px;
+  background: var(--pill);
+  box-shadow: 0 8px 18px rgba(28, 18, 48, .2);
 }
-
-.book-text { flex: 1; min-width: 0; }
-
-.book-title {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  font-size: 13.5px;
-  font-weight: 700;
-  line-height: 1.35;
-}
-
-.book-meta { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin-top: 3px; }
-.book-chevron { color: #c4b8d8; font-size: 20px; font-weight: 700; line-height: 1; }
 
 /* ---------- acciones ---------- */
 
-.actions { margin-top: 24px; padding-top: 22px; border-top: 1px solid var(--line); }
+.actions { margin-top: 26px; padding-top: 24px; border-top: 1px solid var(--line); }
 
 .cta {
   display: none;
@@ -445,31 +467,33 @@ h1 a:hover { text-decoration: underline; text-decoration-thickness: 2px; text-un
   background-image: var(--gradient);
   color: #fff;
   font-size: 16px;
-  font-weight: 700;
+  font-weight: 600;
   text-decoration: none;
-  margin-bottom: 12px;
+  margin-bottom: 14px;
 }
 
-.hint { font-size: 13px; font-weight: 700; color: var(--muted); margin: 0 0 12px; }
+.hint { font-size: 15px; font-weight: 600; margin: 0 0 14px; }
 
 .stores { display: flex; flex-direction: column; gap: 10px; align-items: stretch; }
 
 .store-button {
   display: flex;
   align-items: center;
-  gap: 12px;
-  min-height: 62px;
-  padding: 12px 18px;
-  border-radius: 16px;
+  gap: 13px;
+  min-height: 54px;
+  /* El padding baja a 8 para que el contenido quepa y mande el min-height:
+     con 12 el texto sumaba 58 px y el botón crecía por encima de los 54. */
+  padding: 8px 20px;
+  border-radius: 15px;
   background: var(--store);
   color: #fff;
   text-decoration: none;
   text-align: left;
 }
 
-.store-button svg { width: 28px; height: 28px; flex: none; }
-.store-button-kicker { display: block; font-size: 11.5px; font-weight: 500; color: #ffffffd9; }
-.store-button-title { display: block; font-size: 19px; font-weight: 700; line-height: 1.1; }
+.store-button svg { width: 29px; height: 29px; flex: none; }
+.store-button-kicker { display: block; font-size: 12px; font-weight: 500; color: #ffffffd9; }
+.store-button-title { display: block; font-size: 18px; font-weight: 600; line-height: 20px; }
 
 /* Sin JS se ven las dos tiendas, que es el fallback correcto. */
 html[data-os="ios"] .store-android,
@@ -479,12 +503,8 @@ html[data-os="android"] .store-ios { display: none; }
 html[data-os="android"] .cta-android { display: block; }
 /* iOS sólo cuando ya sabemos que pasó por la tienda; si no, manda el Smart App Banner. */
 html[data-os="ios"][data-armed="1"] .cta-ios { display: block; }
-/* El reclamo de descarga sobra cuando ya se ve un CTA de abrir. En la card
-   genérica no hay CTA, así que ahí se queda. */
-html[data-os="ios"][data-armed="1"] .actions:has(.cta-ios) .hint,
-html[data-os="android"] .actions:has(.cta-android) .hint { display: none; }
 
-footer { margin-top: 26px; font-size: 13px; color: var(--muted); }
+footer { margin-top: 22px; font-size: 13px; color: var(--muted); text-align: center; }
 footer a { text-decoration: none; font-weight: 600; margin: 0 8px; }
 footer a:hover { color: var(--ink); }
 `;
@@ -649,7 +669,7 @@ ${ogDims}
 <link rel="shortcut icon" href="https://site.muvelapp.com/favicon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600&display=swap">
 
 <script>window.__MUVEL__ = ${json(config)};${CLIENT}</script>
 
@@ -657,23 +677,25 @@ ${ogDims}
 </head>
 <body>
 
-<a class="brand" href="${SITE}/"><img src="https://site.muvelapp.com/logo.png" alt="Muvel" width="132" height="34"></a>
+<div class="wrap">
+  <a class="brand" href="${SITE}/"><img src="https://site.muvelapp.com/logo.png" alt="Muvel" width="128" height="33"></a>
 
-<main class="card">
-  ${figure(model)}
-  ${model.kicker ? `<p class="kicker">${esc(model.kicker)}</p>` : ''}
-  <h1>${headingLink(kind, id, model)}</h1>
-  ${model.sub ? `<p class="sub">${esc(model.sub)}</p>` : ''}
-  ${personLink(model)}
-  ${model.rating ? `<p class="rating">${esc(model.rating)}</p>` : ''}
-  <p class="body">${esc(model.body)}</p>
-  ${books(model)}
-  ${actions(kind, id, model)}
-</main>
+  <main class="card" data-kind="${kind}">
+    ${figure(model)}
+    <h1>${headingLink(kind, id, model)}</h1>
+    ${model.sub ? `<p class="accent">${esc(model.sub)}</p>` : ''}
+    ${personLink(model)}
+    ${rating(model)}
+    ${statsPill(model)}
+    ${body(model)}
+    ${books(model)}
+    ${actions(kind, id, model)}
+  </main>
 
-<footer>
-  <a href="${SITE}/privacy">Privacidad</a>·<a href="${SITE}/terms">Términos</a>·<a href="${SITE}/support">Soporte</a>
-</footer>
+  <footer>
+    <a href="${SITE}/privacy">Privacidad</a>·<a href="${SITE}/terms">Términos</a>·<a href="${SITE}/support">Soporte</a>
+  </footer>
+</div>
 
 </body>
 </html>`;
@@ -700,31 +722,49 @@ function headingLink(kind, id, model) {
   return `<a href="${esc(canonical(kind, id))}" data-app-path="${esc(path(kind, id))}" data-fallback="store">${esc(model.heading)}</a>`;
 }
 
-/** El autor de un libro: enlace a su ficha, igual que las de la bibliografía. */
+/** El autor de un libro: enlace a su ficha, igual que las portadas de la tira. */
 function personLink(model) {
   if (!model.person) return '';
   const { id, name } = model.person;
-  return `<p class="person"><a href="${esc(canonical('authors', id))}" data-app-path="${esc(path('authors', id))}">${esc(name)}</a></p>`;
+  return `<p class="accent"><a href="${esc(canonical('authors', id))}" data-app-path="${esc(path('authors', id))}">${esc(name)}</a></p>`;
+}
+
+function rating(model) {
+  if (!model.rating) return '';
+  return `<p class="rating">${esc(model.rating.score)}<span class="count">${esc(model.rating.count)}</span></p>`;
+}
+
+function statsPill(model) {
+  if (!model.stats.length) return '';
+  const cells = model.stats
+    .map((s) => `<div class="stat"><b>${esc(s.value)}</b><span>${esc(s.label)}</span></div>`)
+    .join('');
+  return `<div class="stats">${cells}</div>`;
+}
+
+/**
+ * La tira de portadas ya llena la ficha; sin ella —un perfil, o un autor sin
+ * libros— el párrafo es lo que evita que la tarjeta quede desnuda.
+ */
+function body(model) {
+  if (model.books.length) return '';
+  const ruled = model.rating || model.stats.length ? ' ruled' : '';
+  return `<p class="body${ruled}">${esc(model.body)}</p>`;
 }
 
 function books(model) {
   if (!model.books.length) return '';
-  const rows = model.books.map((book) => `
-      <li><a class="book" href="${esc(canonical('books', book.id))}" data-app-path="${esc(path('books', book.id))}">
-        ${book.cover ? `<img class="book-cover" src="${esc(book.cover)}" alt="" loading="lazy">` : '<span class="book-cover"></span>'}
-        <span class="book-text">
-          <span class="book-title">${esc(book.title)}</span>
-          ${book.meta ? `<span class="book-meta">${esc(book.meta)}</span>` : ''}
-        </span>
-        <span class="book-chevron" aria-hidden="true">›</span>
-      </a></li>`).join('');
+  const covers = model.books.map((book) => `
+        <a href="${esc(canonical('books', book.id))}" data-app-path="${esc(path('books', book.id))}" title="${esc(book.title)}">
+          <img src="${esc(book.cover)}" alt="${esc(book.title)}" loading="lazy">
+        </a>`).join('');
 
   return `
-  <section class="books">
-    <h2 class="books-title">Bibliografía</h2>
-    <ul class="book-list">${rows}
-    </ul>
-  </section>`;
+    <section class="books">
+      <h2 class="books-title">${esc(model.booksLabel)}${model.booksCount ? ` <span>${esc(model.booksCount)}</span>` : ''}</h2>
+      <div class="strip">${covers}
+      </div>
+    </section>`;
 }
 
 /**
@@ -734,22 +774,22 @@ function books(model) {
 function actions(kind, id, model) {
   const appPath = esc(path(kind, id));
   const cta = model.linkable ? `
-    <a class="cta cta-android" href="${PLAY_STORE}" data-app-path="${appPath}" data-fallback="store" data-store>Ábrelo en Muvel</a>
-    <a class="cta cta-ios" href="${APP_STORE}" data-app-path="${appPath}" data-fallback="store" data-store>Ábrelo en Muvel</a>` : '';
+      <a class="cta cta-android" href="${PLAY_STORE}" data-app-path="${appPath}" data-fallback="store" data-store>Ábrelo en Muvel</a>
+      <a class="cta cta-ios" href="${APP_STORE}" data-app-path="${appPath}" data-fallback="store" data-store>Ábrelo en Muvel</a>` : '';
   return `
-  <div class="actions">${cta}
-    <p class="hint">Descárgala gratis</p>
-    <div class="stores">
-      <a class="store-button store-ios" href="${APP_STORE}" data-store>
-        ${APPLE_ICON}
-        <span><span class="store-button-kicker">Descárgala en</span><span class="store-button-title">App Store</span></span>
-      </a>
-      <a class="store-button store-android" href="${PLAY_STORE}" data-store>
-        ${PLAY_ICON}
-        <span><span class="store-button-kicker">Disponible en</span><span class="store-button-title">Google Play</span></span>
-      </a>
-    </div>
-  </div>`;
+    <div class="actions">${cta}
+      <p class="hint">Descarga Muvel gratis</p>
+      <div class="stores">
+        <a class="store-button store-ios" href="${APP_STORE}" data-store>
+          ${APPLE_ICON}
+          <span><span class="store-button-kicker">Descárgala en el</span><span class="store-button-title">App Store</span></span>
+        </a>
+        <a class="store-button store-android" href="${PLAY_STORE}" data-store>
+          ${PLAY_ICON}
+          <span><span class="store-button-kicker">Disponible en</span><span class="store-button-title">Google Play</span></span>
+        </a>
+      </div>
+    </div>`;
 }
 
 // ── src/worker.js ─────────────────────────────────────────────────

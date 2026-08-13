@@ -4,36 +4,40 @@
  * este fichero. La vista consume estos campos y nada más.
  *
  * @typedef {object} ViewModel
- * @property {string}  kicker   etiqueta corta sobre el título ("Autor en Muvel")
- * @property {string}  heading  título principal
- * @property {string}  sub      subtítulo (autor · saga, nº de libros, contadores)
- * @property {string}  rating   "★ 4,75 · 4 valoraciones", o cadena vacía
- * @property {string}  body     párrafo descriptivo
- * @property {?object} person   autor del libro: { id, name }, enlazable
- * @property {string}  image    portada o foto; cadena vacía si no hay
- * @property {string}  initials iniciales para el avatar cuando no hay imagen
- * @property {boolean} round    la imagen es una persona (círculo) o una portada
- * @property {string}  ogTitle  título para las tarjetas de las redes
- * @property {boolean} index    indexable por buscadores
- * @property {boolean} linkable el recurso existe: sólo entonces se enlaza a la app
- * @property {Array}   books    [{ id, title, cover, meta }]
+ * @property {string}  heading    título principal
+ * @property {string}  sub        línea de acento bajo el título (saga)
+ * @property {?object} person     persona enlazable bajo el título: { id, name }
+ * @property {?object} rating     nota en píldora: { score, count }, o null
+ * @property {Array}   stats      píldora de cifras: [{ value, label }]
+ * @property {string}  body       párrafo descriptivo
+ * @property {string}  image      portada o foto; cadena vacía si no hay
+ * @property {string}  initials   iniciales para el avatar cuando no hay imagen
+ * @property {boolean} round      la imagen es una persona (círculo) o una portada
+ * @property {string}  booksLabel encabezado de la tira de portadas
+ * @property {string}  booksCount recuento entre paréntesis, o cadena vacía
+ * @property {Array}   books      [{ id, title, cover }]
+ * @property {string}  ogTitle    título para las tarjetas de las redes
+ * @property {boolean} index      indexable por buscadores
+ * @property {boolean} linkable   el recurso existe: sólo entonces se enlaza a la app
  */
 
 const GENERIC = {
-  kicker: '',
   heading: 'Muvel',
   sub: '',
-  rating: '',
+  person: null,
+  rating: null,
+  stats: [],
   // Una misma página genérica bajo N urls parecería contenido duplicado.
   body: 'Tu biblioteca, tus lecturas y las reseñas de una comunidad que lee de verdad. Descarga Muvel y descúbrelo.',
-  person: null,
   image: '',
   initials: '',
   round: false,
+  booksLabel: '',
+  booksCount: '',
+  books: [],
   ogTitle: 'Muvel — tu vida lectora, en una app',
   index: false,
   linkable: false,
-  books: [],
 };
 
 export function present(kind, loaded) {
@@ -45,9 +49,8 @@ export function present(kind, loaded) {
   if (kind === 'books') {
     return {
       ...GENERIC,
-      kicker: 'Libro en Muvel',
       heading: data.title,
-      sub: data.series || '',
+      sub: series(data),
       // El autor va aparte porque es un enlace: cierra el grafo libro -> autor.
       person: data.author && data.author_id ? { id: data.author_id, name: data.author } : null,
       rating: formatRating(stats),
@@ -64,33 +67,33 @@ export function present(kind, loaded) {
   if (kind === 'authors') {
     return {
       ...GENERIC,
-      kicker: 'Autor en Muvel',
       heading: data.name,
-      sub: data.total_books ? `${data.total_books} ${plural(data.total_books, 'libro', 'libros')} en Muvel` : '',
-      rating: formatRating(stats),
+      stats: counters([
+        [stats.readers, 'Lectura', 'Lecturas'],
+        [stats.followers, 'Seguidor', 'Seguidores'],
+      ]),
       body: `Explora la obra de ${data.name} en Muvel: sus libros, las valoraciones de la comunidad y las reseñas de otros lectores.`,
-      // La API pública de autores no expone foto todavía: avatar de iniciales.
+      // La API pública de autores no siempre expone foto: avatar de iniciales.
       image: data.image || '',
       initials: initials(data.name),
       round: true,
+      booksLabel: 'Bibliografía',
+      booksCount: data.total_books ? `(${format(data.total_books)})` : '',
+      books: (loaded.books || []).map(toCover),
       ogTitle: data.name,
       index: true,
       linkable: true,
-      books: (loaded.books || []).map(toBookRow),
     };
   }
 
   if (kind === 'profile') {
-    const counts = [
-      stats.read ? `${stats.read} ${plural(stats.read, 'libro leído', 'libros leídos')}` : '',
-      stats.followers ? `${stats.followers} ${plural(stats.followers, 'seguidor', 'seguidores')}` : '',
-    ].filter(Boolean).join(' · ');
-
     return {
       ...GENERIC,
-      kicker: 'Lector en Muvel',
       heading: data.username,
-      sub: counts,
+      stats: counters([
+        [stats.read, 'Lectura', 'Lecturas'],
+        [stats.followers, 'Seguidor', 'Seguidores'],
+      ]),
       body: `Descubre lo que lee ${data.username} en Muvel: su biblioteca, sus valoraciones y sus reseñas.`,
       image: data.image || '',
       initials: initials(data.username),
@@ -104,22 +107,27 @@ export function present(kind, loaded) {
   return GENERIC;
 }
 
-function toBookRow(book) {
-  const stats = book.stats || {};
-  const year = String(book.date || '').slice(0, 4);
-  const score = stats.ratings ? `★ ${Number(stats.ratings_avg).toFixed(1).replace('.', ',')}` : '';
-  return {
-    id: book.id,
-    title: book.title,
-    cover: book.cover || '',
-    meta: [score, year].filter(Boolean).join(' · '),
-  };
+/** Descarta los contadores vacíos: una píldora con "0 Seguidores" resta. */
+function counters(entries) {
+  return entries
+    .filter(([value]) => Number(value) > 0)
+    .map(([value, one, many]) => ({ value: format(value), label: plural(value, one, many) }));
+}
+
+/** "La ciudad de los vientos #6" — el número sólo si la API lo trae. */
+function series(data) {
+  if (!data.series) return '';
+  return data.series_order ? `${data.series} #${data.series_order}` : data.series;
+}
+
+function toCover(book) {
+  return { id: book.id, title: book.title, cover: book.cover || '' };
 }
 
 function formatRating(stats) {
-  if (!stats.ratings_avg || !stats.ratings) return '';
+  if (!stats.ratings_avg || !stats.ratings) return null;
   const avg = Number(stats.ratings_avg).toFixed(2).replace('.', ',');
-  return `★ ${avg} · ${stats.ratings} ${plural(stats.ratings, 'valoración', 'valoraciones')}`;
+  return { score: `★ ${avg}`, count: `(${format(stats.ratings)})` };
 }
 
 function initials(name) {
@@ -128,8 +136,12 @@ function initials(name) {
   return (words[0][0] + (words.length > 1 ? words[words.length - 1][0] : '')).toUpperCase();
 }
 
+function format(n) {
+  return Number(n).toLocaleString('es-ES');
+}
+
 function plural(n, one, many) {
-  return n === 1 ? one : many;
+  return Number(n) === 1 ? one : many;
 }
 
 function excerpt(text, max = 200) {

@@ -76,7 +76,7 @@ ${ogDims}
 <link rel="shortcut icon" href="https://site.muvelapp.com/favicon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600&display=swap">
 
 <script>window.__MUVEL__ = ${json(config)};${CLIENT}</script>
 
@@ -84,23 +84,25 @@ ${ogDims}
 </head>
 <body>
 
-<a class="brand" href="${SITE}/"><img src="https://site.muvelapp.com/logo.png" alt="Muvel" width="132" height="34"></a>
+<div class="wrap">
+  <a class="brand" href="${SITE}/"><img src="https://site.muvelapp.com/logo.png" alt="Muvel" width="128" height="33"></a>
 
-<main class="card">
-  ${figure(model)}
-  ${model.kicker ? `<p class="kicker">${esc(model.kicker)}</p>` : ''}
-  <h1>${headingLink(kind, id, model)}</h1>
-  ${model.sub ? `<p class="sub">${esc(model.sub)}</p>` : ''}
-  ${personLink(model)}
-  ${model.rating ? `<p class="rating">${esc(model.rating)}</p>` : ''}
-  <p class="body">${esc(model.body)}</p>
-  ${books(model)}
-  ${actions(kind, id, model)}
-</main>
+  <main class="card" data-kind="${kind}">
+    ${figure(model)}
+    <h1>${headingLink(kind, id, model)}</h1>
+    ${model.sub ? `<p class="accent">${esc(model.sub)}</p>` : ''}
+    ${personLink(model)}
+    ${rating(model)}
+    ${statsPill(model)}
+    ${body(model)}
+    ${books(model)}
+    ${actions(kind, id, model)}
+  </main>
 
-<footer>
-  <a href="${SITE}/privacy">Privacidad</a>·<a href="${SITE}/terms">Términos</a>·<a href="${SITE}/support">Soporte</a>
-</footer>
+  <footer>
+    <a href="${SITE}/privacy">Privacidad</a>·<a href="${SITE}/terms">Términos</a>·<a href="${SITE}/support">Soporte</a>
+  </footer>
+</div>
 
 </body>
 </html>`;
@@ -127,31 +129,49 @@ function headingLink(kind, id, model) {
   return `<a href="${esc(canonical(kind, id))}" data-app-path="${esc(path(kind, id))}" data-fallback="store">${esc(model.heading)}</a>`;
 }
 
-/** El autor de un libro: enlace a su ficha, igual que las de la bibliografía. */
+/** El autor de un libro: enlace a su ficha, igual que las portadas de la tira. */
 function personLink(model) {
   if (!model.person) return '';
   const { id, name } = model.person;
-  return `<p class="person"><a href="${esc(canonical('authors', id))}" data-app-path="${esc(path('authors', id))}">${esc(name)}</a></p>`;
+  return `<p class="accent"><a href="${esc(canonical('authors', id))}" data-app-path="${esc(path('authors', id))}">${esc(name)}</a></p>`;
+}
+
+function rating(model) {
+  if (!model.rating) return '';
+  return `<p class="rating">${esc(model.rating.score)}<span class="count">${esc(model.rating.count)}</span></p>`;
+}
+
+function statsPill(model) {
+  if (!model.stats.length) return '';
+  const cells = model.stats
+    .map((s) => `<div class="stat"><b>${esc(s.value)}</b><span>${esc(s.label)}</span></div>`)
+    .join('');
+  return `<div class="stats">${cells}</div>`;
+}
+
+/**
+ * La tira de portadas ya llena la ficha; sin ella —un perfil, o un autor sin
+ * libros— el párrafo es lo que evita que la tarjeta quede desnuda.
+ */
+function body(model) {
+  if (model.books.length) return '';
+  const ruled = model.rating || model.stats.length ? ' ruled' : '';
+  return `<p class="body${ruled}">${esc(model.body)}</p>`;
 }
 
 function books(model) {
   if (!model.books.length) return '';
-  const rows = model.books.map((book) => `
-      <li><a class="book" href="${esc(canonical('books', book.id))}" data-app-path="${esc(path('books', book.id))}">
-        ${book.cover ? `<img class="book-cover" src="${esc(book.cover)}" alt="" loading="lazy">` : '<span class="book-cover"></span>'}
-        <span class="book-text">
-          <span class="book-title">${esc(book.title)}</span>
-          ${book.meta ? `<span class="book-meta">${esc(book.meta)}</span>` : ''}
-        </span>
-        <span class="book-chevron" aria-hidden="true">›</span>
-      </a></li>`).join('');
+  const covers = model.books.map((book) => `
+        <a href="${esc(canonical('books', book.id))}" data-app-path="${esc(path('books', book.id))}" title="${esc(book.title)}">
+          <img src="${esc(book.cover)}" alt="${esc(book.title)}" loading="lazy">
+        </a>`).join('');
 
   return `
-  <section class="books">
-    <h2 class="books-title">Bibliografía</h2>
-    <ul class="book-list">${rows}
-    </ul>
-  </section>`;
+    <section class="books">
+      <h2 class="books-title">${esc(model.booksLabel)}${model.booksCount ? ` <span>${esc(model.booksCount)}</span>` : ''}</h2>
+      <div class="strip">${covers}
+      </div>
+    </section>`;
 }
 
 /**
@@ -161,20 +181,20 @@ function books(model) {
 function actions(kind, id, model) {
   const appPath = esc(path(kind, id));
   const cta = model.linkable ? `
-    <a class="cta cta-android" href="${PLAY_STORE}" data-app-path="${appPath}" data-fallback="store" data-store>Ábrelo en Muvel</a>
-    <a class="cta cta-ios" href="${APP_STORE}" data-app-path="${appPath}" data-fallback="store" data-store>Ábrelo en Muvel</a>` : '';
+      <a class="cta cta-android" href="${PLAY_STORE}" data-app-path="${appPath}" data-fallback="store" data-store>Ábrelo en Muvel</a>
+      <a class="cta cta-ios" href="${APP_STORE}" data-app-path="${appPath}" data-fallback="store" data-store>Ábrelo en Muvel</a>` : '';
   return `
-  <div class="actions">${cta}
-    <p class="hint">Descárgala gratis</p>
-    <div class="stores">
-      <a class="store-button store-ios" href="${APP_STORE}" data-store>
-        ${APPLE_ICON}
-        <span><span class="store-button-kicker">Descárgala en</span><span class="store-button-title">App Store</span></span>
-      </a>
-      <a class="store-button store-android" href="${PLAY_STORE}" data-store>
-        ${PLAY_ICON}
-        <span><span class="store-button-kicker">Disponible en</span><span class="store-button-title">Google Play</span></span>
-      </a>
-    </div>
-  </div>`;
+    <div class="actions">${cta}
+      <p class="hint">Descarga Muvel gratis</p>
+      <div class="stores">
+        <a class="store-button store-ios" href="${APP_STORE}" data-store>
+          ${APPLE_ICON}
+          <span><span class="store-button-kicker">Descárgala en el</span><span class="store-button-title">App Store</span></span>
+        </a>
+        <a class="store-button store-android" href="${PLAY_STORE}" data-store>
+          ${PLAY_ICON}
+          <span><span class="store-button-kicker">Disponible en</span><span class="store-button-title">Google Play</span></span>
+        </a>
+      </div>
+    </div>`;
 }

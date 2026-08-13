@@ -50,9 +50,12 @@ console.log(`✓ ${OUT}`);
 
 if (process.argv.includes('--preview')) {
   const { load, present, render } = await import(`${OUT}?t=${parts.length}`);
+  // Casos ricos a propósito: autor con foto y bibliografía larga, libro con
+  // saga y nota, perfil real, y un id que no existe para ver la card genérica.
   const samples = [
-    ['authors', '5W61D2'],
-    ['books', '5LWOY2'],
+    ['authors', 'J0683Y'],
+    ['books', '5WDXR6'],
+    ['profile', 'NJNQRJ'],
     ['profile', 'noexiste'],
   ];
   await mkdir(join(HERE, 'preview'), { recursive: true });

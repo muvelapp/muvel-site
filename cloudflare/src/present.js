@@ -130,10 +130,13 @@ function formatRating(stats) {
   return { score: `★ ${avg}`, count: `(${format(stats.ratings)})` };
 }
 
+// Primera palabra y segunda, no la ultima: en espanol la segunda ya es el primer apellido, y tomar la ultima
+// arrastra el segundo apellido o lo que venga pegado detras ("Marcia Barnwell QA" daba MQ, ahora MB). Con dos
+// palabras ambas reglas coinciden. Debe seguir siendo identica a AvatarGenerator.initials en muvel-api.
 function initials(name) {
   const words = String(name || '').trim().split(/\s+/).filter(Boolean);
   if (!words.length) return '';
-  return (words[0][0] + (words.length > 1 ? words[words.length - 1][0] : '')).toUpperCase();
+  return (words[0][0] + (words.length > 1 ? words[1][0] : '')).toUpperCase();
 }
 
 function format(n) {

@@ -24,7 +24,7 @@ export const API_TIMEOUT_MS = 1500;
  * 24 h y no basta con purgar la url real, porque la clave es sintética.
  * Súbela siempre que cambie el HTML que se genera.
  */
-export const CACHE_VERSION = 'v4';
+export const CACHE_VERSION = 'v8';
 
 /** Cuántos libros del autor se pintan en su landing. */
 export const AUTHOR_BOOKS = 8;

@@ -9,6 +9,7 @@
  */
 
 import { APP_STORE, PLAY_STORE, APP_SCHEME, ANDROID_PACKAGE, OG_DEFAULT, SITE } from '../config.js';
+import { OG_CARD, ownHost, ogImageUrl } from '../images.js';
 import { canonical, path, smartBannerMeta } from '../applinks.js';
 import { THEME } from './theme.js';
 import { CLIENT } from './client.js';
@@ -31,15 +32,19 @@ export function render(kind, id, model) {
   // Algunos ogTitle ya llevan la marca dentro
   const title = model.ogTitle.includes('Muvel') ? model.ogTitle : `${model.ogTitle} | Muvel`;
 
-  // Portada o foto real cuando la hay. Las dimensiones sólo se declaran para la
-  // imagen de marca, el único tamaño que conocemos: mentir en esos valores hace
-  // que los crawlers maqueten mal la tarjeta.
-  const ogImage = model.image || OG_DEFAULT;
-  const ogDims = model.image
-    ? ''
-    : '<meta property="og:image:width" content="1200">\n<meta property="og:image:height" content="630">';
-  // Las portadas verticales y los avatares cuadrados salen recortados en una tarjeta ancha
-  const twitterCard = model.image ? 'summary' : 'summary_large_image';
+  // Una sola tarjeta para todo: /og/:kind/:id compone 1200x630 con la imagen del
+  // recurso encajada dentro. Antes se servía la imagen cruda y el aspecto del
+  // enlace dependía de cuánto midiera —miniatura o tarjetón, según el recurso—;
+  // ahora la caja es siempre la misma.
+  //
+  // Las dimensiones se declaran siempre porque ahora se conocen, y son la mitad
+  // del mecanismo: decirle al destino que la imagen es pequeña es pedirle el
+  // maquetado compacto. `summary` es el equivalente en Twitter.
+  const ogImage = model.image ? ogImageUrl(kind, id) : OG_DEFAULT;
+  const ogDims =
+    `<meta property="og:image:width" content="${OG_CARD.size}">\n` +
+    `<meta property="og:image:height" content="${OG_CARD.size}">`;
+  const twitterCard = 'summary';
 
   const config = {
     scheme: APP_SCHEME,
@@ -111,7 +116,7 @@ ${ogDims}
 function figure(model) {
   if (model.image) {
     const cls = model.round ? 'avatar' : 'cover';
-    return `<div class="figure"><img class="${cls}" src="${esc(model.image)}" alt="${esc(model.heading)}"></div>`;
+    return `<div class="figure"><img class="${cls}" src="${esc(ownHost(model.image))}" alt="${esc(model.heading)}"></div>`;
   }
   if (model.initials) {
     return `<div class="figure"><span class="avatar avatar-initials" aria-hidden="true">${esc(model.initials)}</span></div>`;
@@ -163,7 +168,7 @@ function books(model) {
   if (!model.books.length) return '';
   const covers = model.books.map((book) => `
         <a href="${esc(canonical('books', book.id))}" data-app-path="${esc(path('books', book.id))}" title="${esc(book.title)}">
-          <img src="${esc(book.cover)}" alt="${esc(book.title)}" loading="lazy">
+          <img src="${esc(ownHost(book.cover))}" alt="${esc(book.title)}" loading="lazy">
         </a>`).join('');
 
   return `

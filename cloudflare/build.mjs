@@ -20,6 +20,7 @@ const OUT = join(HERE, 'muvel-share-worker.js');
 // Orden de dependencias, de la hoja a la raíz.
 const SOURCES = [
   'src/config.js',
+  'src/images.js',
   'src/applinks.js',
   'src/data.js',
   'src/present.js',

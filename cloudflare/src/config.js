@@ -16,7 +16,7 @@ export const APP_SCHEME = 'muvelapp';
 // imagen, así que reutilizar el anterior habría seguido enseñando la vieja.
 export const OG_DEFAULT = `${SITE}/assets/og-card.jpg`;
 
-export const API_TIMEOUT_MS = 1500;
+export const API_TIMEOUT_MS = 3000;
 
 /**
  * Versión de la clave de caché. Publicar un worker nuevo NO invalida

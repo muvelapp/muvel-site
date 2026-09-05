@@ -1,7 +1,19 @@
 /** Constantes compartidas. Nada de lógica ni de HTML aquí. */
 
 export const SITE = 'https://www.muvelapp.com';
-export const API = 'https://api.muvelapp.com/api/v1';
+
+/**
+ * Todo el tráfico de previsualizaciones va a `batch`, la instancia para
+ * procesos pesados, para no mezclarlo con el que atiende a la app.
+ *
+ * Dos superficies porque la privada no lo cubre todo: `PrivateCatalogController`
+ * expone catálogo y autores, pero de perfiles no hay equivalente interno, así
+ * que ésos siguen por la pública — del mismo host, que es lo que aísla a la API
+ * principal. Si algún día aparece `/api/internal/profiles/{id}`, basta mover su
+ * entrada en `RESOURCE` (data.js).
+ */
+export const PRIVATE_API = 'https://batch.muvelapp.com/api/internal';
+export const PUBLIC_API = 'https://batch.muvelapp.com/api/v1';
 
 export const APP_STORE_ID = '6760947543';
 export const APP_STORE = `https://apps.apple.com/es/app/muvel/id${APP_STORE_ID}`;

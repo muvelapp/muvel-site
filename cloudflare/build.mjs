@@ -5,6 +5,11 @@
  *   node build.mjs              genera muvel-share-worker.js
  *   node build.mjs --preview    además, escribe preview/*.html con datos reales
  *
+ * El preview llama a la API de verdad, y catálogo y autores ya piden clave. Sin
+ * MUVEL_API_KEY en el entorno sólo saldrá la tarjeta genérica:
+ *
+ *   MUVEL_API_KEY='cf-worker.…' node cloudflare/build.mjs --preview
+ *
  * No hay dependencias a propósito: sólo concatena en orden y quita los import
  * relativos y la palabra `export` de las declaraciones. El día que se pase a
  * wrangler, `src/worker.js` ya es la entrada válida y esto se puede tirar.
@@ -59,9 +64,16 @@ if (process.argv.includes('--preview')) {
     ['profile', 'NJNQRJ'],
     ['profile', 'noexiste'],
   ];
+  // En Cloudflare la clave llega por el `env` de fetch(); aquí no hay más
+  // entorno que el del proceso, así que se le pasa a mano con la misma forma.
+  const env = { MUVEL_API_KEY: process.env.MUVEL_API_KEY };
+  if (!env.MUVEL_API_KEY) {
+    console.log('  ! sin MUVEL_API_KEY: libros y autores saldrán como tarjeta genérica');
+  }
+
   await mkdir(join(HERE, 'preview'), { recursive: true });
   for (const [kind, id] of samples) {
-    const data = await load(kind, id);
+    const data = await load(kind, id, env);
     const html = render(kind, id, present(kind, data));
     const out = join(HERE, 'preview', `${kind}-${id}.html`);
     await writeFile(out, html, 'utf8');

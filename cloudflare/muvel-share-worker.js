@@ -8,7 +8,19 @@
 /** Constantes compartidas. Nada de lógica ni de HTML aquí. */
 
 const SITE = 'https://www.muvelapp.com';
-const API = 'https://api.muvelapp.com/api/v1';
+
+/**
+ * Todo el tráfico de previsualizaciones va a `batch`, la instancia para
+ * procesos pesados, para no mezclarlo con el que atiende a la app.
+ *
+ * Dos superficies porque la privada no lo cubre todo: `PrivateCatalogController`
+ * expone catálogo y autores, pero de perfiles no hay equivalente interno, así
+ * que ésos siguen por la pública — del mismo host, que es lo que aísla a la API
+ * principal. Si algún día aparece `/api/internal/profiles/{id}`, basta mover su
+ * entrada en `RESOURCE` (data.js).
+ */
+const PRIVATE_API = 'https://batch.muvelapp.com/api/internal';
+const PUBLIC_API = 'https://batch.muvelapp.com/api/v1';
 
 const APP_STORE_ID = '6760947543';
 const APP_STORE = `https://apps.apple.com/es/app/muvel/id${APP_STORE_ID}`;
@@ -204,18 +216,45 @@ function schemeUrl(kind, id) {
 /**
  * Capa de datos: todo lo que habla con la API vive aquí.
  * Nunca lanza: si la API no responde, devuelve null y la landing cae a la card genérica.
+ *
+ * La clave sólo existe en el `env` de Cloudflare (`fetch(request, env, ctx)`),
+ * así que hay que ir pasándola desde la entrada; no hay forma de leerla aquí.
+ * Nunca en el código: `muvel-site` es un repositorio público.
  */
 
 
-const RESOURCE = { books: 'catalog', authors: 'authors', profile: 'profiles' };
+const KEY_HEADER = 'X-Muvel-Key';
 
-async function getJson(path) {
+const RESOURCE = {
+  books: { base: PRIVATE_API, path: 'catalog' },
+  authors: { base: PRIVATE_API, path: 'authors' },
+  profile: { base: PUBLIC_API, path: 'profiles' },
+};
+
+/**
+ * La clave viaja sólo a la superficie privada. Mandarla también a la pública
+ * daría atribución, pero el backend distingue por ella al llamante interno del
+ * lector (`SecurityContextUtils.isAuthUser`), y no merece la pena arriesgar un
+ * cambio de comportamiento en perfiles a cambio de una etiqueta.
+ */
+async function getJson(base, path, env) {
+  const key = env?.MUVEL_API_KEY;
+  const headers = { accept: 'application/json' };
+  if (base === PRIVATE_API && key) headers[KEY_HEADER] = key;
+
   try {
-    const res = await fetch(`${API}${path}`, {
-      headers: { accept: 'application/json' },
+    const res = await fetch(`${base}${path}`, {
+      headers,
       signal: AbortSignal.timeout(API_TIMEOUT_MS),
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      // Un fallo de credenciales degrada exactamente igual que una caída de la
+      // API —tarjeta genérica— y sin esto los dos casos serían indistinguibles.
+      if (res.status === 401 || res.status === 403) {
+        console.warn(`[muvel] ${res.status} en ${base}${path}: revisa MUVEL_API_KEY`);
+      }
+      return null;
+    }
     return await res.json();
   } catch {
     return null;
@@ -223,18 +262,21 @@ async function getJson(path) {
 }
 
 /**
+ * @param {object} [env]              el `env` del worker; sin él no hay clave
+ * @param {boolean} [options.books]   traer la bibliografía del autor
  * @returns {Promise<{resource: object, books: object[]} | null>}
  *
- * Para autores se piden recurso y bibliografía en paralelo: en serie, dos
- * timeouts encadenados serían 3 s de espera para quien no tiene la app.
+ * Para autores se piden recurso y bibliografía en paralelo: en serie serían dos
+ * timeouts encadenados de espera para quien no tiene la app.
  */
-async function load(kind, id) {
+async function load(kind, id, env, { books = true } = {}) {
+  const { base, path } = RESOURCE[kind];
   const key = encodeURIComponent(id);
-  const wantsBooks = kind === 'authors';
+  const wantsBooks = books && kind === 'authors';
 
   const [resource, page] = await Promise.all([
-    getJson(`/${RESOURCE[kind]}/${key}`),
-    wantsBooks ? getJson(`/catalog?authorId=${key}&limit=${AUTHOR_BOOKS}`) : null,
+    getJson(base, `/${path}/${key}`, env),
+    wantsBooks ? getJson(PRIVATE_API, `/catalog?authorId=${key}&limit=${AUTHOR_BOOKS}`, env) : null,
   ]);
 
   if (!resource) return null;
@@ -951,8 +993,10 @@ const OG_ROUTE = /^\/og\/(books|authors|profile)\/([A-Za-z0-9_-]{1,32})$/;
  * Nunca falla hacia algo peor que antes: sin imagen sirve la tarjeta de marca, y
  * si la transformación no sale, la imagen cruda — que es lo que se servía ayer.
  */
-async function ogCard(kind, id) {
-  const model = present(kind, await load(kind, id));
+async function ogCard(kind, id, env) {
+  // La tarjeta sólo usa `model.image`: pedir la bibliografía del autor sería
+  // una llamada entera a la superficie privada para tirarla.
+  const model = present(kind, await load(kind, id, env, { books: false }));
   const source = cardSource(model.image);
   if (!source) return Response.redirect(OG_DEFAULT, 302);
 
@@ -982,7 +1026,7 @@ export default {
 
     if (request.method === 'GET' || request.method === 'HEAD') {
       const card = OG_ROUTE.exec(url.pathname);
-      if (card) return ogCard(card[1], card[2]);
+      if (card) return ogCard(card[1], card[2], env);
     }
 
     const match = ROUTE.exec(url.pathname);
@@ -1002,7 +1046,7 @@ export default {
     const cached = await cache.match(cacheKey);
     if (cached) return cached;
 
-    const data = await load(kind, id);
+    const data = await load(kind, id, env);
     const html = render(kind, id, present(kind, data));
 
     const response = new Response(html, {

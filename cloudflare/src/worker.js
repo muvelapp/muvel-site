@@ -31,8 +31,10 @@ const OG_ROUTE = /^\/og\/(books|authors|profile)\/([A-Za-z0-9_-]{1,32})$/;
  * Nunca falla hacia algo peor que antes: sin imagen sirve la tarjeta de marca, y
  * si la transformación no sale, la imagen cruda — que es lo que se servía ayer.
  */
-async function ogCard(kind, id) {
-  const model = present(kind, await load(kind, id));
+async function ogCard(kind, id, env) {
+  // La tarjeta sólo usa `model.image`: pedir la bibliografía del autor sería
+  // una llamada entera a la superficie privada para tirarla.
+  const model = present(kind, await load(kind, id, env, { books: false }));
   const source = cardSource(model.image);
   if (!source) return Response.redirect(OG_DEFAULT, 302);
 
@@ -62,7 +64,7 @@ export default {
 
     if (request.method === 'GET' || request.method === 'HEAD') {
       const card = OG_ROUTE.exec(url.pathname);
-      if (card) return ogCard(card[1], card[2]);
+      if (card) return ogCard(card[1], card[2], env);
     }
 
     const match = ROUTE.exec(url.pathname);
@@ -82,7 +84,7 @@ export default {
     const cached = await cache.match(cacheKey);
     if (cached) return cached;
 
-    const data = await load(kind, id);
+    const data = await load(kind, id, env);
     const html = render(kind, id, present(kind, data));
 
     const response = new Response(html, {

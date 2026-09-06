@@ -13,14 +13,11 @@ const SITE = 'https://www.muvelapp.com';
  * Todo el tráfico de previsualizaciones va a `batch`, la instancia para
  * procesos pesados, para no mezclarlo con el que atiende a la app.
  *
- * Dos superficies porque la privada no lo cubre todo: `PrivateCatalogController`
- * expone catálogo y autores, pero de perfiles no hay equivalente interno, así
- * que ésos siguen por la pública — del mismo host, que es lo que aísla a la API
- * principal. Si algún día aparece `/api/internal/profiles/{id}`, basta mover su
- * entrada en `RESOURCE` (data.js).
+ * Una sola superficie: desde que existe `/api/internal/profiles/{id}`, los tres
+ * recursos van por la privada y cada petición se identifica con la clave. Ya no
+ * queda nada del worker en `/api/v1`, que es lo que permite cerrarlo.
  */
 const PRIVATE_API = 'https://batch.muvelapp.com/api/internal';
-const PUBLIC_API = 'https://batch.muvelapp.com/api/v1';
 
 const APP_STORE_ID = '6760947543';
 const APP_STORE = `https://apps.apple.com/es/app/muvel/id${APP_STORE_ID}`;
@@ -228,19 +225,19 @@ const KEY_HEADER = 'X-Muvel-Key';
 const RESOURCE = {
   books: { base: PRIVATE_API, path: 'catalog' },
   authors: { base: PRIVATE_API, path: 'authors' },
-  profile: { base: PUBLIC_API, path: 'profiles' },
+  profile: { base: PRIVATE_API, path: 'profiles' },
 };
 
 /**
- * La clave viaja sólo a la superficie privada. Mandarla también a la pública
- * daría atribución, pero el backend distingue por ella al llamante interno del
- * lector (`SecurityContextUtils.isAuthUser`), y no merece la pena arriesgar un
- * cambio de comportamiento en perfiles a cambio de una etiqueta.
+ * Todas las peticiones llevan la clave: ya no hay superficie pública que
+ * mantener aparte. La duda de antes era si el backend cambiaría la respuesta
+ * de perfil según el llamante; no lo hace — `ProfileService.getPublicProfile`
+ * es `id -> DTO`, sin tocar el contexto de seguridad.
  */
 async function getJson(base, path, env) {
   const key = env?.MUVEL_API_KEY;
   const headers = { accept: 'application/json' };
-  if (base === PRIVATE_API && key) headers[KEY_HEADER] = key;
+  if (key) headers[KEY_HEADER] = key;
 
   try {
     const res = await fetch(`${base}${path}`, {

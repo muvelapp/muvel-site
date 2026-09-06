@@ -13453,6 +13453,14 @@ figcaption {
   display: flex;
 }
 
+/* El logo de Apple era el caracter U+F8FF, de la Zona de Uso Privado: Apple lo
+   mapea a su logo en sus fuentes, asi que solo se veia en Mac y iPhone. En
+   Android y Windows no hay glifo y el navegador pintaba el recuadro tofu. */
+.store-button-icon svg {
+  width: 30px;
+  height: 30px;
+}
+
 .google-play-icon {
   clip-path: polygon(0 0, 100% 50%, 0 100%);
   background: linear-gradient(135deg, #3ddc84 0%, #4f8cff 48%, #ffcf3d 52%, #ff5a66 100%);

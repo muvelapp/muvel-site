@@ -6,7 +6,8 @@
         "components": [
           { "/": "/books/*",    "comment": "Ficha de libro compartida" },
           { "/": "/profile/*",  "comment": "Perfil de lector compartido" },
-          { "/": "/authors/*",  "comment": "Ficha de autor compartida" }
+          { "/": "/authors/*",  "comment": "Ficha de autor compartida" },
+          { "/": "/lists/*",    "comment": "Lista de libros compartida" }
         ]
       }
     ]

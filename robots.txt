@@ -2,3 +2,5 @@ User-agent: *
 Allow: /
 
 Sitemap: https://www.muvelapp.com/sitemap.xml
+Sitemap: https://www.muvelapp.com/books/sitemap.xml
+Sitemap: https://www.muvelapp.com/authors/sitemap.xml

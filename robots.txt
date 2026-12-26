@@ -1,6 +1,10 @@
 User-agent: *
 Allow: /
 
+# The hero's gradient backdrop is decoration, not an image of Muvel: keep it out of image results.
+User-agent: Googlebot-Image
+Disallow: /assets/hero/background-
+
 Sitemap: https://www.muvelapp.com/sitemap.xml
 Sitemap: https://www.muvelapp.com/books/sitemap.xml
 Sitemap: https://www.muvelapp.com/authors/sitemap.xml

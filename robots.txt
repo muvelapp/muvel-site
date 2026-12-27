@@ -6,9 +6,7 @@ Allow: /
 User-agent: Googlebot
 User-agent: Bingbot
 User-agent: Baiduspider
-User-agent: GPTBot
 User-agent: OAI-SearchBot
-User-agent: ClaudeBot
 User-agent: Claude-SearchBot
 User-agent: PerplexityBot
 User-agent: Meta-ExternalAgent
@@ -16,6 +14,13 @@ User-agent: Amazonbot
 User-agent: Applebot
 User-agent: Bytespider
 User-agent: CCBot
+Disallow: /og/
+
+# Training crawlers: one page every 9 seconds is about 9,600 a day. A crawler obeys a single group, so
+# /og/ is repeated here. ClaudeBot documents Crawl-delay; GPTBot does not, and may ignore it.
+User-agent: GPTBot
+User-agent: ClaudeBot
+Crawl-delay: 9
 Disallow: /og/
 
 # The hero's gradient backdrop is decoration, not an image of Muvel: keep it out of image results.

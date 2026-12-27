@@ -1,9 +1,27 @@
 User-agent: *
 Allow: /
 
+# Preview cards under /og/ are composed on demand and spend a monthly image quota. They are for chat
+# and social apps; crawlers that index or train have the original cover in the page's structured data.
+User-agent: Googlebot
+User-agent: Bingbot
+User-agent: Baiduspider
+User-agent: GPTBot
+User-agent: OAI-SearchBot
+User-agent: ClaudeBot
+User-agent: Claude-SearchBot
+User-agent: PerplexityBot
+User-agent: Meta-ExternalAgent
+User-agent: Amazonbot
+User-agent: Applebot
+User-agent: Bytespider
+User-agent: CCBot
+Disallow: /og/
+
 # The hero's gradient backdrop is decoration, not an image of Muvel: keep it out of image results.
 User-agent: Googlebot-Image
 Disallow: /assets/hero/background-
+Disallow: /og/
 
 Sitemap: https://www.muvelapp.com/sitemap.xml
 Sitemap: https://www.muvelapp.com/books/sitemap.xml
